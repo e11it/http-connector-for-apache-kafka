@@ -16,9 +16,9 @@
 
 package io.aiven.kafka.connect.http.mockserver;
 
-import javax.servlet.ServletException;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 import java.util.HashMap;
@@ -26,25 +26,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import org.eclipse.jetty.server.Request;
-import org.eclipse.jetty.server.handler.AbstractHandler;
-
-
-
-public class HeaderRecorderHandler extends AbstractHandler {
+public class HeaderRecorderHandler implements MockHttpHandler {
 
     private final List<Map<String, String>> recorderHeaders = new CopyOnWriteArrayList<>();
 
     @Override
-    public void handle(final String target,
-                       final Request baseRequest,
-                       final HttpServletRequest request,
-                       final HttpServletResponse response) throws IOException, ServletException {
+    public boolean handleRequest(final HttpServletRequest request, final HttpServletResponse response)
+        throws IOException, ServletException {
         final Map<String, String> requestHeaders = new HashMap<>();
         request.getHeaderNames().asIterator().forEachRemaining(h -> requestHeaders.put(h, request.getHeader(h)));
         recorderHeaders.add(requestHeaders);
         response.setStatus(HttpServletResponse.SC_OK);
-        baseRequest.setHandled(true);
+        return true;
     }
 
     public List<Map<String, String>> recorderHeaders() {

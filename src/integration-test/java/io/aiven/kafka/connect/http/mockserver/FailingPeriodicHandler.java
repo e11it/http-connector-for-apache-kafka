@@ -16,18 +16,15 @@
 
 package io.aiven.kafka.connect.http.mockserver;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import org.eclipse.jetty.server.Request;
-import org.eclipse.jetty.server.handler.AbstractHandler;
-
-public final class FailingPeriodicHandler extends AbstractHandler {
+public final class FailingPeriodicHandler implements MockHttpHandler {
 
     private final List<String> recorderBodies = new CopyOnWriteArrayList<>();
 
@@ -40,10 +37,8 @@ public final class FailingPeriodicHandler extends AbstractHandler {
     }
 
     @Override
-    public void handle(final String target,
-                       final Request baseRequest,
-                       final HttpServletRequest request,
-                       final HttpServletResponse response) throws IOException {
+    public boolean handleRequest(final HttpServletRequest request, final HttpServletResponse response)
+        throws IOException {
         if (requestCounter % requestFailPeriod == 0) {
             response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
         } else {
@@ -53,9 +48,8 @@ public final class FailingPeriodicHandler extends AbstractHandler {
             response.setStatus(HttpServletResponse.SC_OK);
         }
 
-        baseRequest.setHandled(true);
-
         requestCounter += 1;
+        return true;
     }
 
     public List<String> recorderBodies() {

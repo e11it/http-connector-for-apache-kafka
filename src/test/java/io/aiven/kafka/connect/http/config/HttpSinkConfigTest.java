@@ -225,7 +225,9 @@ final class HttpSinkConfigTest {
         assertThatExceptionOfType(ConfigException.class)
                 .describedAs("Expected config exception due to malformed status code list")
                 .isThrownBy(() -> new HttpSinkConfig(properties))
-                .withMessage("Invalid value [wrong] for configuration oauth2.token.renew.on.status.codes: must be a list of numbers");
+                .withMessage(
+                    "Invalid value [wrong] for configuration oauth2.token.renew.on.status.codes: "
+                        + "must be a list of numbers");
     }
 
     @Test

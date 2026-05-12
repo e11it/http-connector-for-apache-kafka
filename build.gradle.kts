@@ -33,7 +33,7 @@ plugins {
     idea
 
     // https://plugins.gradle.org/plugin/com.github.spotbugs
-    id("com.github.spotbugs") version "6.0.9"
+    id("com.github.spotbugs") version "6.1.2"
 
     // https://plugins.gradle.org/plugin/com.diffplug.gradle.spotless
     id("com.diffplug.spotless") version "6.25.0"
@@ -45,8 +45,8 @@ repositories {
 }
 
 java {
-    sourceCompatibility = JavaVersion.VERSION_11
-    targetCompatibility = JavaVersion.VERSION_11
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
 }
 
 tasks.wrapper {
@@ -60,24 +60,24 @@ tasks.wrapper {
 
 val moduleName = "io.aiven.kafka.connect.http"
 
-val avroVersion = "1.9.2" // Version 1.9.2 brings Jackson 2.10.2 package for Avro
-val confluentPlatformVersion = "6.0.2" // For compatibility tests use version 6.0.2 to match Kafka 2.6.
-// NOTE: Confluent Platform v6.0.3 has a dependency mismatch issue.
-val hamcrestVersion = "2.2"
-val jacksonVersion = "2.17.2" // This Jackson is used in the tests.
-val jupiterVersion = "5.11.4"
-val kafkaVersion = "2.6.3"
-val jettyVersion = "9.4.51.v20230217"
+// Align Confluent Platform with Apache Kafka 4.2 (see Confluent CP 8.2 release line).
+val avroVersion = "1.12.0"
+val confluentPlatformVersion = "8.2.0"
+val jacksonVersion = "2.19.2"
+val jupiterVersion = "5.12.2"
+val kafkaVersion = "4.2.0"
+val jettyVersion = "12.0.22"
 val junit4Version = "4.13.2"
 val jsr305Version = "3.0.2"
 val log4jVersion = "2.25.3"
-val mockitoVersion = "5.14.1"
-val servletVersion = "4.0.1"
+val mockitoVersion = "5.17.0"
+val servletVersion = "6.0.0"
 val slf4japiVersion = "1.7.36"
 val spotbugsAnnotationsVersion = "4.9.8"
-val testcontainersVersion = "1.20.4"
+val testcontainersVersion = "1.21.4"
 val assertjVersion = "3.27.3"
-val awaitilityVersion = "4.2.2"
+val awaitilityVersion = "4.3.0"
+val bouncycastleVersion = "1.80"
 
 distributions {
     named("main") {
@@ -126,32 +126,35 @@ dependencies {
     implementation("org.slf4j:slf4j-api:$slf4japiVersion")
 
     testRuntimeOnly("org.apache.logging.log4j:log4j-slf4j-impl:$log4jVersion")
-    testRuntimeOnly("org.junit.jupiter:junit-jupiter:$jupiterVersion")
+    // Align Jupiter with Platform (launcher/engine); avoids Gradle worker vs. classpath mismatch.
+    testImplementation(platform("org.junit:junit-bom:$jupiterVersion"))
+    testRuntimeOnly("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 
     testImplementation("org.apache.kafka:connect-api:$kafkaVersion")
     testImplementation("org.apache.kafka:connect-json:$kafkaVersion")
-    testImplementation("org.junit.jupiter:junit-jupiter-api:$jupiterVersion")
-    testImplementation("org.junit.jupiter:junit-jupiter-params:$jupiterVersion")
+    testImplementation("org.junit.jupiter:junit-jupiter-api")
+    testImplementation("org.junit.jupiter:junit-jupiter-params")
     testImplementation("org.mockito:mockito-core:$mockitoVersion")
     testImplementation("org.mockito:mockito-junit-jupiter:$mockitoVersion")
     testImplementation("org.assertj:assertj-core:$assertjVersion")
-    testImplementation("org.bouncycastle:bcprov-jdk15on:1.70")
-    testImplementation("org.bouncycastle:bcpkix-jdk15on:1.70")
+    testImplementation("org.bouncycastle:bcprov-jdk18on:$bouncycastleVersion")
+    testImplementation("org.bouncycastle:bcpkix-jdk18on:$bouncycastleVersion")
 
     integrationTestRuntimeOnly("io.confluent:kafka-avro-serializer:$confluentPlatformVersion")
     integrationTestRuntimeOnly("io.confluent:kafka-connect-avro-converter:$confluentPlatformVersion")
     integrationTestRuntimeOnly("io.confluent:kafka-json-serializer:$confluentPlatformVersion")
-    integrationTestRuntimeOnly("org.junit.jupiter:junit-jupiter:$jupiterVersion")
+    integrationTestRuntimeOnly("org.junit.jupiter:junit-jupiter")
     integrationTestRuntimeOnly("org.apache.logging.log4j:log4j-slf4j-impl:$log4jVersion")
 
     integrationTestImplementation("org.apache.kafka:connect-runtime:$kafkaVersion")
-    integrationTestImplementation("com.fasterxml.jackson.core:jackson-annotations:$jacksonVersion")
-    integrationTestImplementation("javax.servlet:javax.servlet-api:$servletVersion")
+    // connect-runtime references Maven types in plugin loading APIs; needed for integrationTest compile classpath
+    integrationTestImplementation("org.apache.maven:maven-artifact:3.9.6")
+    integrationTestImplementation("jakarta.servlet:jakarta.servlet-api:$servletVersion")
     integrationTestImplementation("org.apache.avro:avro:$avroVersion")
-    integrationTestImplementation("org.apache.kafka:connect-runtime:$kafkaVersion")
-    integrationTestImplementation("org.eclipse.jetty:jetty-http:$jettyVersion")
     integrationTestImplementation("org.eclipse.jetty:jetty-server:$jettyVersion")
-    integrationTestImplementation("org.eclipse.jetty:jetty-util:$jettyVersion")
+    integrationTestImplementation("org.eclipse.jetty.ee10:jetty-ee10-servlet:$jettyVersion")
+    integrationTestImplementation("com.fasterxml.jackson.core:jackson-annotations:$jacksonVersion")
     integrationTestImplementation("junit:junit:$junit4Version") // This is for testcontainers
     integrationTestImplementation("org.testcontainers:junit-jupiter:$testcontainersVersion")
     integrationTestImplementation("org.testcontainers:kafka:$testcontainersVersion") // this is not Kafka version
@@ -239,7 +242,7 @@ spotless {
 }
 
 spotbugs {
-    toolVersion = "4.8.3"
+    toolVersion = "4.9.8"
     excludeFilter = file("${project.rootDir}/config/spotbugs-exclude.xml")
 }
 tasks.withType<SpotBugsTask>().configureEach {

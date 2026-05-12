@@ -16,15 +16,18 @@
 
 package io.aiven.kafka.connect.http;
 
+import java.time.Duration;
+
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.KafkaContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.Base58;
 
 final class SchemaRegistryContainer extends GenericContainer<SchemaRegistryContainer> {
     public static final int SCHEMA_REGISTRY_PORT = 8081;
 
     public SchemaRegistryContainer(final KafkaContainer kafka) {
-        this("5.0.4", kafka);
+        this("8.2.0", kafka);
     }
 
     public SchemaRegistryContainer(final String confluentPlatformVersion, final KafkaContainer kafka) {
@@ -39,6 +42,12 @@ final class SchemaRegistryContainer extends GenericContainer<SchemaRegistryConta
 
         withExposedPorts(SCHEMA_REGISTRY_PORT);
         withEnv("SCHEMA_REGISTRY_HOST_NAME", "localhost");
+        waitingFor(
+            Wait.forHttp("/subjects")
+                .forPort(SCHEMA_REGISTRY_PORT)
+                .forStatusCode(200)
+                .withStartupTimeout(Duration.ofMinutes(2))
+        );
     }
 
     public String getSchemaRegistryUrl() {

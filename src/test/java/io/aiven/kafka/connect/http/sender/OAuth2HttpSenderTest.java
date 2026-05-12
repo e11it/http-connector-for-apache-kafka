@@ -36,7 +36,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -232,7 +231,7 @@ class OAuth2HttpSenderTest extends HttpSenderTestBase {
     }
 
     @ParameterizedTest
-    @CsvSource( {
+    @CsvSource({
             "'401'    , '401'",
             "'401,403', '401'",
             "'401,403', '403'"
@@ -257,7 +256,7 @@ class OAuth2HttpSenderTest extends HttpSenderTestBase {
         when(normalResponse.statusCode()).thenReturn(200);
 
         // Build the configuration
-        Map<String,String> configMap =new HashMap<>(defaultConfig());
+        final Map<String, String> configMap = new HashMap<>(defaultConfig());
         configMap.put("oauth2.token.renew.on.status.codes", configuredErrorCodes);
         final HttpSinkConfig config = new HttpSinkConfig(configMap);
 

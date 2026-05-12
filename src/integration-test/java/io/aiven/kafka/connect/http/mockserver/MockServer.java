@@ -16,60 +16,70 @@
 
 package io.aiven.kafka.connect.http.mockserver;
 
-import javax.servlet.ServletException;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.Filter;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
+import org.eclipse.jetty.ee10.servlet.FilterHolder;
+import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
 import org.eclipse.jetty.http.HttpHeader;
-import org.eclipse.jetty.server.Handler;
-import org.eclipse.jetty.server.Request;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
-import org.eclipse.jetty.server.handler.AbstractHandler;
-import org.eclipse.jetty.server.handler.HandlerList;
 
 public final class MockServer {
     private final Server jettyServer = new Server(0);
 
-    private final String expectedTarget;
-    private final String expectedAuthorizationHeader;
-    private final String expectedContentTypeHeader;
+    private final ServletContextHandler context;
 
-    private final HandlerList handlers;
+    private final List<MockHttpHandler> staticHandlers;
+
+    private final CopyOnWriteArrayList<MockHttpHandler> extraHandlers = new CopyOnWriteArrayList<>();
 
     public MockServer(final String expectedTarget,
-               final String expectedAuthorizationHeader,
-               final String expectedContentTypeHeader) {
-        this.expectedTarget = expectedTarget;
-        this.expectedAuthorizationHeader = expectedAuthorizationHeader;
-        this.expectedContentTypeHeader = expectedContentTypeHeader;
-
-        this.handlers = new HandlerList(
-            new ExpectedAuthorizationHandler(),
-            new ExpectedTargetHandler(),
-            new ExpectedContentTypeHandler()
+                      final String expectedAuthorizationHeader,
+                      final String expectedContentTypeHeader) {
+        this.staticHandlers = List.of(
+            new ExpectedAuthorizationHandler(expectedAuthorizationHeader),
+            new ExpectedTargetHandler(expectedTarget),
+            new ExpectedContentTypeHandler(expectedContentTypeHeader)
         );
-        jettyServer.setHandler(this.handlers);
+        this.context = createContext();
+        jettyServer.setHandler(context);
     }
 
     public MockServer(final String expectedTarget,
                       final String expectedContentTypeHeader) {
-        this.expectedTarget = expectedTarget;
-        this.expectedContentTypeHeader = expectedContentTypeHeader;
-        this.expectedAuthorizationHeader = "";
-
-        this.handlers = new HandlerList(
-                new ExpectedTargetHandler(),
-                new ExpectedContentTypeHandler()
+        this.staticHandlers = List.of(
+            new ExpectedTargetHandler(expectedTarget),
+            new ExpectedContentTypeHandler(expectedContentTypeHeader)
         );
-
-        jettyServer.setHandler(this.handlers);
+        this.context = createContext();
+        jettyServer.setHandler(context);
     }
 
-    public void addHandler(final Handler handler) {
-        this.handlers.addHandler(handler);
+    private ServletContextHandler createContext() {
+        final ServletContextHandler ctx = new ServletContextHandler(ServletContextHandler.NO_SESSIONS);
+        ctx.setContextPath("/");
+        ctx.addFilter(
+            new FilterHolder(new ChainFilter()),
+            "/*",
+            EnumSet.of(DispatcherType.REQUEST)
+        );
+        return ctx;
+    }
+
+    public void addHandler(final MockHttpHandler handler) {
+        extraHandlers.add(handler);
     }
 
     public void start() {
@@ -92,44 +102,80 @@ public final class MockServer {
         }
     }
 
-    private final class ExpectedAuthorizationHandler extends AbstractHandler {
+    private final class ChainFilter implements Filter {
         @Override
-        public void handle(final String target,
-                           final Request baseRequest,
-                           final HttpServletRequest request,
-                           final HttpServletResponse response) throws IOException, ServletException {
-            final String authorization = baseRequest.getHeader(HttpHeader.AUTHORIZATION.asString());
+        public void doFilter(final ServletRequest request,
+                             final ServletResponse response,
+                             final FilterChain chain) throws IOException, ServletException {
+            final HttpServletRequest req = (HttpServletRequest) request;
+            final HttpServletResponse res = (HttpServletResponse) response;
+            for (final MockHttpHandler h : staticHandlers) {
+                if (h.handleRequest(req, res)) {
+                    return;
+                }
+            }
+            for (final MockHttpHandler h : extraHandlers) {
+                if (h.handleRequest(req, res)) {
+                    return;
+                }
+            }
+            chain.doFilter(request, response);
+        }
+    }
+
+    private static final class ExpectedAuthorizationHandler implements MockHttpHandler {
+        private final String expectedAuthorizationHeader;
+
+        private ExpectedAuthorizationHandler(final String expectedAuthorizationHeader) {
+            this.expectedAuthorizationHeader = expectedAuthorizationHeader;
+        }
+
+        @Override
+        public boolean handleRequest(final HttpServletRequest request, final HttpServletResponse response)
+            throws IOException {
+            final String authorization = request.getHeader(HttpHeader.AUTHORIZATION.asString());
             if (!expectedAuthorizationHeader.equals(authorization)) {
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                baseRequest.setHandled(true);
+                return true;
             }
+            return false;
         }
     }
 
-    private final class ExpectedTargetHandler extends AbstractHandler {
+    private static final class ExpectedTargetHandler implements MockHttpHandler {
+        private final String expectedTarget;
+
+        private ExpectedTargetHandler(final String expectedTarget) {
+            this.expectedTarget = expectedTarget;
+        }
+
         @Override
-        public void handle(final String target,
-                           final Request baseRequest,
-                           final HttpServletRequest request,
-                           final HttpServletResponse response) throws IOException, ServletException {
-            if (!expectedTarget.equals(target)) {
+        public boolean handleRequest(final HttpServletRequest request, final HttpServletResponse response)
+            throws IOException {
+            if (!expectedTarget.equals(request.getRequestURI())) {
                 response.setStatus(HttpServletResponse.SC_NOT_FOUND);
-                baseRequest.setHandled(true);
+                return true;
             }
+            return false;
         }
     }
 
-    private final class ExpectedContentTypeHandler extends AbstractHandler {
+    private static final class ExpectedContentTypeHandler implements MockHttpHandler {
+        private final String expectedContentTypeHeader;
+
+        private ExpectedContentTypeHandler(final String expectedContentTypeHeader) {
+            this.expectedContentTypeHeader = expectedContentTypeHeader;
+        }
+
         @Override
-        public void handle(final String target,
-                           final Request baseRequest,
-                           final HttpServletRequest request,
-                           final HttpServletResponse response) throws IOException, ServletException {
-            final String contentType = baseRequest.getHeader(HttpHeader.CONTENT_TYPE.asString());
+        public boolean handleRequest(final HttpServletRequest request, final HttpServletResponse response)
+            throws IOException {
+            final String contentType = request.getHeader(HttpHeader.CONTENT_TYPE.asString());
             if (!expectedContentTypeHeader.equalsIgnoreCase(contentType)) {
                 response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
-                baseRequest.setHandled(true);
+                return true;
             }
+            return false;
         }
     }
 }

@@ -16,16 +16,13 @@
 
 package io.aiven.kafka.connect.http.mockserver;
 
-import javax.servlet.ServletException;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 
-import org.eclipse.jetty.server.Request;
-import org.eclipse.jetty.server.handler.AbstractHandler;
-
-public final class RequestFailingHandler extends AbstractHandler {
+public final class RequestFailingHandler implements MockHttpHandler {
 
     private final int requestFailPeriod;
 
@@ -36,15 +33,15 @@ public final class RequestFailingHandler extends AbstractHandler {
     }
 
     @Override
-    public void handle(final String target,
-                       final Request baseRequest,
-                       final HttpServletRequest request,
-                       final HttpServletResponse response) throws IOException, ServletException {
+    public boolean handleRequest(final HttpServletRequest request, final HttpServletResponse response)
+        throws IOException, ServletException {
         if (requestCounter % requestFailPeriod == 0) {
             response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-            baseRequest.setHandled(true);
+            requestCounter += 1;
+            return true;
         }
 
         requestCounter += 1;
+        return false;
     }
 }

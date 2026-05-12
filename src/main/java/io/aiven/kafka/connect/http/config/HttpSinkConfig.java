@@ -65,7 +65,7 @@ public final class HttpSinkConfig extends AbstractConfig {
     private static final String OAUTH2_CLIENT_AUTHORIZATION_MODE_CONFIG = "oauth2.client.authorization.mode";
     private static final String OAUTH2_CLIENT_SCOPE_CONFIG = "oauth2.client.scope";
     private static final String OAUTH2_RESPONSE_TOKEN_PROPERTY_CONFIG = "oauth2.response.token.property";
-    private static final String OAUTH2_TOKEN_RENEW_ON_STATUS_CODES_CONFIG ="oauth2.token.renew.on.status.codes";
+    private static final String OAUTH2_TOKEN_RENEW_ON_STATUS_CODES_CONFIG = "oauth2.token.renew.on.status.codes";
 
     private static final String BATCHING_GROUP = "Batching";
     private static final String BATCHING_ENABLED_CONFIG = "batching.enabled";
@@ -456,25 +456,25 @@ public final class HttpSinkConfig extends AbstractConfig {
                 new ConfigDef.Validator() {
 
                     @Override
-                    public void ensureValid(String name, Object value) {
+                    public void ensureValid(final String name, final Object value) {
                         if (value == null) {
                             throw new ConfigException(name, null, "can't be null");
                         }
                         if (!(value instanceof List)) {
                             throw new ConfigException(name, value, "must be a list");
                         }
-                        for (Object entry : (List) value) {
+                        for (final Object entry : (List) value) {
                             if (!(entry instanceof String) || !isNumber((String) entry)) {
                                 throw new ConfigException(name, value, "must be a list of numbers");
                             }
                         }
                     }
 
-                    private boolean isNumber(String value) {
+                    private boolean isNumber(final String value) {
                         try {
                             Integer.parseInt(value);
                             return true;
-                        } catch (NumberFormatException e) {
+                        } catch (final NumberFormatException e) {
                             return false;
                         }
                     }
@@ -863,7 +863,9 @@ public final class HttpSinkConfig extends AbstractConfig {
     }
 
     public final List<Integer> oauth2RenewTokenOnStatusCodes() {
-        return getList(OAUTH2_TOKEN_RENEW_ON_STATUS_CODES_CONFIG).stream().map(Integer::valueOf).collect(Collectors.toList());
+        return getList(OAUTH2_TOKEN_RENEW_ON_STATUS_CODES_CONFIG).stream()
+            .map(Integer::valueOf)
+            .collect(Collectors.toList());
     }
 
     public final boolean hasProxy() {

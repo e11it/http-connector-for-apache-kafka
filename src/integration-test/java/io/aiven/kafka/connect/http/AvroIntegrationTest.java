@@ -85,15 +85,17 @@ public class AvroIntegrationTest {
 
     private static File pluginsDir;
 
-    private static final String DEFAULT_TAG = "6.0.2";
+    private static final String DEFAULT_TAG = "8.2.0";
 
     private static final DockerImageName DEFAULT_IMAGE_NAME =
             DockerImageName.parse("confluentinc/cp-kafka").withTag(DEFAULT_TAG);
 
     @Container
     private final KafkaContainer kafka = new KafkaContainer(DEFAULT_IMAGE_NAME)
+            .withKraft()
             .withNetwork(Network.newNetwork())
-            .withEnv("KAFKA_AUTO_CREATE_TOPICS_ENABLE", "false");
+            .withEnv("KAFKA_AUTO_CREATE_TOPICS_ENABLE", "false")
+            .waitingFor(KafkaAdminProbeWaitStrategy.kafkaBrokerReady());
 
     @Container
     private final SchemaRegistryContainer schemaRegistry = new SchemaRegistryContainer(kafka);

@@ -17,23 +17,34 @@
 package io.aiven.kafka.connect.http;
 
 import java.io.File;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 
 import org.apache.kafka.common.utils.Time;
 import org.apache.kafka.connect.connector.policy.AllConnectorClientConfigOverridePolicy;
+import org.apache.kafka.connect.connector.policy.ConnectorClientConfigOverridePolicy;
+import org.apache.kafka.connect.json.JsonConverter;
+import org.apache.kafka.connect.json.JsonConverterConfig;
 import org.apache.kafka.connect.runtime.Connect;
 import org.apache.kafka.connect.runtime.ConnectorConfig;
 import org.apache.kafka.connect.runtime.Herder;
+import org.apache.kafka.connect.runtime.TargetState;
 import org.apache.kafka.connect.runtime.Worker;
+import org.apache.kafka.connect.runtime.WorkerConfig;
 import org.apache.kafka.connect.runtime.isolation.Plugins;
-import org.apache.kafka.connect.runtime.rest.RestServer;
+import org.apache.kafka.connect.runtime.rest.ConnectRestServer;
+import org.apache.kafka.connect.runtime.rest.RestClient;
 import org.apache.kafka.connect.runtime.rest.entities.ConnectorInfo;
 import org.apache.kafka.connect.runtime.rest.entities.ConnectorStateInfo;
 import org.apache.kafka.connect.runtime.standalone.StandaloneConfig;
 import org.apache.kafka.connect.runtime.standalone.StandaloneHerder;
-import org.apache.kafka.connect.storage.MemoryOffsetBackingStore;
+import org.apache.kafka.connect.storage.FileOffsetBackingStore;
+import org.apache.kafka.connect.storage.OffsetBackingStore;
 import org.apache.kafka.connect.util.Callback;
 import org.apache.kafka.connect.util.FutureCallback;
 
@@ -56,6 +67,17 @@ final class ConnectRunner {
     }
 
     void start() {
+        try {
+            startInternal();
+        } catch (final IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private void startInternal() throws IOException {
+        final Path offsetFile = Files.createTempFile("connect-offsets-", ".dat");
+        offsetFile.toFile().deleteOnExit();
+
         final Map<String, String> workerProps = new HashMap<>();
         workerProps.put("bootstrap.servers", bootstrapServers);
 
@@ -65,32 +87,48 @@ final class ConnectRunner {
         // These don't matter much (each connector sets its own converters), but need to be filled with valid classes.
         workerProps.put("key.converter", "org.apache.kafka.connect.converters.ByteArrayConverter");
         workerProps.put("value.converter", "org.apache.kafka.connect.converters.ByteArrayConverter");
-        workerProps.put("internal.key.converter.schemas.enable", "false");
-        workerProps.put("internal.value.converter.schemas.enable", "false");
 
-        // Don't need it since we'll memory MemoryOffsetBackingStore.
-        workerProps.put("offset.storage.file.filename", "");
+        workerProps.put("offset.storage.file.filename", offsetFile.toAbsolutePath().toString());
 
         workerProps.put("plugin.path", pluginDir.getPath());
 
-        final Time time = Time.SYSTEM;
-        final String workerId = "test-worker";
+        workerProps.put(
+            WorkerConfig.CONNECTOR_CLIENT_POLICY_CLASS_CONFIG,
+            AllConnectorClientConfigOverridePolicy.class.getName()
+        );
 
         final Plugins plugins = new Plugins(workerProps);
+        plugins.compareAndSwapWithDelegatingLoader();
+
         final StandaloneConfig config = new StandaloneConfig(workerProps);
 
-        final AllConnectorClientConfigOverridePolicy allConnectorClientConfigOverridePolicy = 
-                    new AllConnectorClientConfigOverridePolicy();
+        final ConnectorClientConfigOverridePolicy policy = plugins.newPlugin(
+            config.getString(WorkerConfig.CONNECTOR_CLIENT_POLICY_CLASS_CONFIG),
+            config,
+            ConnectorClientConfigOverridePolicy.class
+        );
 
-        final Worker worker = new Worker(
-            workerId, time, plugins, config, new MemoryOffsetBackingStore(),
-            allConnectorClientConfigOverridePolicy);
-        herder = new StandaloneHerder(worker, "cluster-id", allConnectorClientConfigOverridePolicy);
+        final RestClient restClient = new RestClient(config);
+        final ConnectRestServer restServer =
+            new ConnectRestServer(config.rebalanceTimeout(), restClient, config.originals());
+        restServer.initializeServer();
 
-        final RestServer rest = new RestServer(config);
-        rest.initializeServer();
+        final URI advertisedUrl = restServer.advertisedUrl();
+        final String workerId = advertisedUrl.getHost() + ":" + advertisedUrl.getPort();
 
-        connect = new Connect(herder, rest);
+        final OffsetBackingStore offsetBackingStore = new FileOffsetBackingStore(
+            plugins.newInternalConverter(
+                true,
+                JsonConverter.class.getName(),
+                Map.of(JsonConverterConfig.SCHEMAS_ENABLE_CONFIG, "false")
+            )
+        );
+        offsetBackingStore.configure(config);
+
+        final Worker worker = new Worker(workerId, Time.SYSTEM, plugins, config, offsetBackingStore, policy);
+        herder = new StandaloneHerder(worker, config.kafkaClusterId(), policy);
+
+        connect = new Connect(herder, restServer);
 
         connect.start();
     }
@@ -111,7 +149,10 @@ final class ConnectRunner {
             });
         herder.putConnectorConfig(
             config.get(ConnectorConfig.NAME_CONFIG),
-            config, false, cb
+            config,
+            TargetState.STARTED,
+            false,
+            cb
         );
 
         final Herder.Created<ConnectorInfo> connectorInfoCreated = cb.get();
